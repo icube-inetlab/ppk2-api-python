@@ -356,16 +356,16 @@ class PPK2_API():
         """
 
         # Prepare 2d matrix with 8 rows (one for each channel)
-        digital_channels = [[], [], [], [], [], [], [], []]
+        digital_channels = [[], []]
         for sample in bits:
             digital_channels[0].append((sample & 1) >> 0)
             digital_channels[1].append((sample & 2) >> 1)
-            digital_channels[2].append((sample & 4) >> 2)
-            digital_channels[3].append((sample & 8) >> 3)
-            digital_channels[4].append((sample & 16) >> 4)
-            digital_channels[5].append((sample & 32) >> 5)
-            digital_channels[6].append((sample & 64) >> 6)
-            digital_channels[7].append((sample & 128) >> 7)
+            # digital_channels[2].append((sample & 4) >> 2)
+            # digital_channels[3].append((sample & 8) >> 3)
+            # digital_channels[4].append((sample & 16) >> 4)
+            # digital_channels[5].append((sample & 32) >> 5)
+            # digital_channels[6].append((sample & 64) >> 6)
+            # digital_channels[7].append((sample & 128) >> 7)
         return digital_channels
 
     def get_samples(self, buf):
