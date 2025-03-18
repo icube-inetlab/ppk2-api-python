@@ -53,7 +53,7 @@ class PPK2_API():
         self.ser = None
         self.ser = serial.Serial(port, **kwargs)
         self.ser.baudrate = 9600
-        self.ser.timeout = None # added a timeout to avoid hanging forever
+        # self.ser.timeout = None # added a timeout to avoid hanging forever
 
         self.modifiers = {
             "Calibrated": None,
