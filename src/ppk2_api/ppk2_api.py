@@ -262,7 +262,7 @@ class PPK2_API():
     
         # print("self.ser.in_waiting = ", self.ser.in_waiting)
         # self.ser.in_waiting=4095
-        sampling_data = self.ser.read(65536)
+        sampling_data = self.ser.read(524288)
         logging.debug(f"len(sampling_data) = {len(sampling_data)}")
         return sampling_data
 
