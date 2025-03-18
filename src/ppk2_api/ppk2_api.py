@@ -71,7 +71,7 @@ class PPK2_API():
         '''
 
         self.ser = None
-        self.ser = serial.Serial(port, **kwargs)
+        self.ser = EfficientSerial(port, **kwargs)
         self.ser.baudrate = 9600
         # self.ser.timeout = None # added a timeout to avoid hanging forever
 
@@ -262,8 +262,8 @@ class PPK2_API():
     
         # print("self.ser.in_waiting = ", self.ser.in_waiting)
         # self.ser.in_waiting=4095
-        sampling_data = self.ser.read(512)
-        #logging.debug(f"len(sampling_data) = {len(sampling_data)}")
+        sampling_data = self.ser.read(8192)
+        logging.debug(f"len(sampling_data) = {len(sampling_data)}")
         return sampling_data
 
     def get_modifiers(self):
