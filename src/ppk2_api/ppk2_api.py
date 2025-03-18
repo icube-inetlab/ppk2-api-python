@@ -10,6 +10,26 @@ import struct
 import logging
 import os
 
+class EfficientSerial(serial.Serial):
+    buffer = bytearray()
+
+    def readline(self):
+        i = self.buffer.find(b"\n")
+        if i >= 0:
+            r = self.buffer[:i+1]
+            self.buffer = self.buffer[i+1:]
+            return r
+        while True:
+            i = max(1, min(2048, self.in_waiting))
+            data = self.read(i)
+            i = data.find(b"\n")
+            if i >= 0:
+                r = self.buffer + data[:i+1]
+                self.buffer[0:] = data[i+1:]
+                return r
+            else:
+                self.buffer.extend(data)
+
 class PPK2_Command():
     """Serial command opcodes"""
     NO_OP = 0x00
@@ -51,7 +71,7 @@ class PPK2_API():
         '''
 
         self.ser = None
-        self.ser = serial.Serial(port, **kwargs)
+        self.ser = EfficientSerial(port, **kwargs)
         self.ser.baudrate = 9600
         # self.ser.timeout = None # added a timeout to avoid hanging forever
 
@@ -242,7 +262,7 @@ class PPK2_API():
     
         # print("self.ser.in_waiting = ", self.ser.in_waiting)
         # self.ser.in_waiting=4095
-        sampling_data = self.ser.read_until()
+        sampling_data = self.ser.readline()
         logging.debug(f"len(sampling_data) = {len(sampling_data)}")
         return sampling_data
 
