@@ -72,7 +72,7 @@ class PPK2_API():
 
         self.ser = None
         self.ser = EfficientSerial(port, **kwargs)
-        self.ser.baudrate = 9600
+        self.ser.baudrate = 115200
         # self.ser.timeout = None # added a timeout to avoid hanging forever
 
         self.modifiers = {
