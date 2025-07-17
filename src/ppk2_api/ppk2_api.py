@@ -263,7 +263,12 @@ class PPK2_API():
         # print("self.ser.in_waiting = ", self.ser.in_waiting)
         # self.ser.in_waiting=4095
         sampling_data = self.ser.read(1024)
-        logging.debug(f"len(sampling_data) = {len(sampling_data)}")
+        
+        # following line consumes too much time
+        # uncomment ONLY for debug purposes
+        # if len(sampling_data) < 1024:
+        #    logging.debug(f"len(sampling_data) = {len(sampling_data)}")
+        
         return sampling_data
 
     def get_modifiers(self):
