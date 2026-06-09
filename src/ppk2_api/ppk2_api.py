@@ -228,7 +228,7 @@ class PPK2_API():
                 current_measurement_range, adc_result) * 10**6
             return analog_value, bits
         except Exception as e:
-            print("Measurement outside of range!")
+            logging.debug(f"Measurement outside of range: {e}")
             return None, None
 
     @staticmethod
