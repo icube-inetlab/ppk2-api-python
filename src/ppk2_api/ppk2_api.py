@@ -178,9 +178,13 @@ class PPK2_API():
             read = self.ser.read(self.ser.in_waiting)
             time.sleep(0.1)
 
+            # The buffer may still hold binary measurement samples from a
+            # previous session; decode tolerantly so stray non-UTF8 bytes do
+            # not crash the metadata read (we just retry until "END" appears).
+            decoded = read.decode("utf-8", errors="ignore")
             # TODO add a read_until serial read function with a timeout
-            if read != b'' and "END" in read.decode("utf-8"):
-                return read.decode("utf-8")
+            if read != b'' and "END" in decoded:
+                return decoded
 
     def _parse_metadata(self, metadata):
         """Parse metadata and store it to modifiers"""
