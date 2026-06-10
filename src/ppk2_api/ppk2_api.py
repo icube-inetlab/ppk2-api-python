@@ -170,21 +170,28 @@ class PPK2_API():
 
         return set_b_1, set_b_2
 
-    def _read_metadata(self):
-        """Read metadata"""
-        # try to get metadata from device
-        for _ in range(0, 5):
-            # it appears the second reading is the metadata
-            read = self.ser.read(self.ser.in_waiting)
-            time.sleep(0.1)
+    def _read_metadata(self, timeout=2.0):
+        """Read device metadata.
 
-            # The buffer may still hold binary measurement samples from a
-            # previous session; decode tolerantly so stray non-UTF8 bytes do
-            # not crash the metadata read (we just retry until "END" appears).
-            decoded = read.decode("utf-8", errors="ignore")
-            # TODO add a read_until serial read function with a timeout
-            if read != b'' and "END" in decoded:
-                return decoded
+        The metadata is terminated by an "END" marker but, on slower USB CDC
+        links (e.g. a Raspberry Pi), it arrives in several reads. Accumulate the
+        bytes across reads until "END" is seen or the timeout elapses, rather
+        than expecting the whole payload in a single read. Decode tolerantly so
+        stray non-UTF8 bytes (binary samples left from a previous session) do
+        not break the metadata read.
+        """
+        buffer = ""
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            waiting = self.ser.in_waiting
+            if waiting:
+                buffer += self.ser.read(waiting).decode("utf-8", errors="ignore")
+                if "END" in buffer:
+                    return buffer
+            else:
+                time.sleep(0.02)
+
+        return buffer if "END" in buffer else None
 
     def _parse_metadata(self, metadata):
         """Parse metadata and store it to modifiers"""
