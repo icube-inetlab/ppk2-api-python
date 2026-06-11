@@ -1,64 +1,45 @@
-## Description
-The new Nordic Semiconductor's [Power Profiler Kit II (PPK 2)](https://www.nordicsemi.com/Software-and-tools/Development-Tools/Power-Profiler-Kit-2) is very useful for real time measurement of device power consumption. The official [nRF Connect Power Profiler tool](https://github.com/NordicSemiconductor/pc-nrfconnect-ppk) provides a friendly GUI with real-time data display. However there is no support for automated power monitoring. The puropose of this Python API is to enable automated power monitoring and data logging in Python applications.
+# ppk2-api-python (fork)
 
-![Power Profiler Kit II](https://github.com/IRNAS/ppk2-api-python/blob/master/images/power-profiler-kit-II.jpg)
+A Python serial driver for the Nordic Semiconductor **Power Profiler Kit II (PPK2)**.
 
-## Features
-The main features of the PPK2 Python API (will) include:
-* All nRF Connect Power Profiler GUI functionality - In progress
-* Data logging to user selectable format - In progress
-* Cross-platform support
+This repository is a **fork / derivative work** of
+[IRNAS/ppk2-api-python](https://github.com/IRNAS/ppk2-api-python) by **Institute
+IRNAS**, licensed under the **GNU General Public License v2.0 (GPL-2.0)**.
 
-## Requirements
-Unlike the original Power Profiler Kit, the PPK2 uses Serial to communicate with the computer. No additional modules are required.
+It is maintained as a separate component and consumed as a git submodule by the
+energy-monitoring project it was developed for.
+
+## License
+
+GPL-2.0. See [LICENSE](LICENSE) for the full text. The copyleft terms of GPL-2.0
+apply to this code and to derivative works of it.
+
+> "IRNAS" is the name and mark of Institute IRNAS and is referenced here only to
+> attribute the original work, not to imply any endorsement.
+
+## Provenance and modifications
+
+Derived from the upstream `src/ppk2_api/ppk2_api.py`. Notable changes relative to
+the upstream version:
+
+- Removed the `PPK_Fetch` (threading) and `PPK2_MP` (multiprocessing) classes;
+  the consuming project implements its own multiprocessing acquisition pipeline.
+- Added an `EfficientSerial` helper class.
+- `digital_channels()` reduced from 8 channels to the 2 channels used here.
+- `_read_metadata()` accumulates bytes until the `END` marker (robust metadata
+  read on slower USB CDC links) and decodes tolerantly.
+- Type annotations removed from the copied functions; serial read/buffer sizes
+  adjusted; assorted robustness fixes (see the Git history).
+
+The ADC-to-current conversion (`get_adc_result`), source-voltage conversion
+(`_convert_source_voltage`) and most low-level helpers are functionally unchanged
+from the upstream code.
 
 ## Usage
-At this point in time the library provides the basic API with a basic example showing how to read data and toggle DUT power.
 
-To enable power monitoring in Source mode implement the following sequence:
-```
-ppk2_test = PPK2_API("/dev/ttyACM3")  # serial port will be different for you
-ppk2_test.get_modifiers()
-ppk2_test.use_source_meter()  # set source meter mode
-ppk2_test.set_source_voltage(3300)  # set source voltage in mV
-ppk2_test.start_measuring()  # start measuring
-
-# read measured values in a for loop like this:
-for i in range(0, 1000):
-    read_data = ppk2_test.get_data()
-    if read_data != b'':
-        samples = ppk2_test.get_samples(read_data)
-        print(f"Average of {len(samples)} samples is: {sum(samples)/len(samples)}uA")
-    time.sleep(0.001)  # lower time between sampling -> less samples read in one sampling period
-    
-ppk2_test.stop_measuring()
+```python
+from ppk2 import PPK2_API
 ```
 
-## Multiprocessing version
-Regular version will struggle to get all samples. Multiprocessing version spawns another process in the background which polls the device constantly for new samples and holds the last 10 seconds of data (default, configurable) in the buffer so get_data() can be called less frequently.
-
-```
-ppk2_test = PPK2_MP("/dev/ttyACM3")  # serial port will be different for you
-ppk2_test.get_modifiers()
-ppk2_test.use_source_meter()  # set source meter mode
-ppk2_test.set_source_voltage(3300)  # set source voltage in mV
-ppk2_test.start_measuring()  # start measuring
-
-# read measured values in a for loop like this:
-for i in range(0, 10):
-    read_data = ppk2_test.get_data()
-    if read_data != b'':
-        samples = ppk2_test.get_samples(read_data)
-        print(f"Average of {len(samples)} samples is: {sum(samples)/len(samples)}uA")
-    time.sleep(1)  # we can do other stuff while the background process if fetching samples
-
-ppk2_test.stop_measuring()
-
-```
-
-## Licensing
-pp2-api-python is licensed under [GPL V2 license](https://www.gnu.org/licenses/old-licenses/gpl-2.0.en.html).
-
-What this means is that you can use this hardware and documentation without paying a royalty and knowing that you'll be able to use your version forever. You are also free to make changes but if you share these changes then you have to do so on the same conditions that you enjoy.
-
-IRNAS is name and mark of Institute IRNAS. You may use these name and terms only to attribute the appropriate entity as required by the Open Licence referred to above. You may not use them in any other way and in particular you may not use them to imply endorsement or authorization of any hardware that you design, make or sell.
+When used as a git submodule mounted at `ppk2/` in the consuming repository, the
+package is importable as `ppk2`.
