@@ -1,7 +1,16 @@
 """
-This python API is written for use with the Nordic Semiconductor's Power Profiler Kit II (PPK 2).
-The PPK2 uses Serial communication.
-The official nRF Connect Power Profiler was used as a reference: https://github.com/NordicSemiconductor/pc-nrfconnect-ppk
+PPK2 serial driver.
+
+Derived from ppk2-api-python by Institute IRNAS
+(https://github.com/IRNAS/ppk2-api-python), licensed under GPL-2.0. See
+THIRD_PARTY_NOTICES.md and ACKNOWLEDGEMENTS.md for the provenance, the
+modifications made in this project, and the applicable license obligations.
+
+Upstream note from the original file:
+    This python API is written for use with the Nordic Semiconductor's Power
+    Profiler Kit II (PPK 2). The PPK2 uses Serial communication. The official
+    nRF Connect Power Profiler was used as a reference:
+    https://github.com/NordicSemiconductor/pc-nrfconnect-ppk
 """
 
 import time
