@@ -13,34 +13,39 @@ Upstream note from the original file:
     https://github.com/NordicSemiconductor/pc-nrfconnect-ppk
 """
 
-import time
-import serial
-import struct
 import logging
 import os
+import struct
+import time
+
+import serial
+
 
 class EfficientSerial(serial.Serial):
+    """``serial.Serial`` with a buffered ``readline`` that reads in larger chunks."""
+
     buffer = bytearray()
 
-    def readline(self):
+    def readline(self) -> bytes:
         i = self.buffer.find(b"\n")
         if i >= 0:
-            r = self.buffer[:i+1]
-            self.buffer = self.buffer[i+1:]
+            r = self.buffer[:i + 1]
+            self.buffer = self.buffer[i + 1:]
             return r
         while True:
             i = max(1, min(2048, self.in_waiting))
             data = self.read(i)
             i = data.find(b"\n")
             if i >= 0:
-                r = self.buffer + data[:i+1]
-                self.buffer[0:] = data[i+1:]
+                r = self.buffer + data[:i + 1]
+                self.buffer[0:] = data[i + 1:]
                 return r
             else:
                 self.buffer.extend(data)
 
-class PPK2_Command():
-    """Serial command opcodes"""
+
+class PPK2_Command:
+    """Serial command opcodes."""
     NO_OP = 0x00
     TRIGGER_SET = 0x01
     AVG_NUM_SET = 0x02  # no-firmware
@@ -66,23 +71,21 @@ class PPK2_Command():
     SET_USER_GAINS = 0x25
 
 
-class PPK2_Modes():
-    """PPK2 measurement modes"""
+class PPK2_Modes:
+    """PPK2 measurement modes."""
     AMPERE_MODE = "AMPERE_MODE"
     SOURCE_MODE = "SOURCE_MODE"
 
 
-class PPK2_API():
-    def __init__(self, port: str, **kwargs):
-        '''
-        port - port where PPK2 is connected
-        **kwargs - keyword arguments to pass to the pySerial constructor
-        '''
-
+class PPK2_API:
+    def __init__(self, port: str, **kwargs) -> None:
+        """
+        port - port where the PPK2 is connected
+        **kwargs - keyword arguments passed to the pySerial constructor
+        """
         self.ser = None
         self.ser = EfficientSerial(port, **kwargs)
         self.ser.baudrate = 115200
-        # self.ser.timeout = None # added a timeout to avoid hanging forever
 
         self.modifiers = {
             "Calibrated": None,
@@ -99,7 +102,6 @@ class PPK2_API():
 
         self.vdd_low = 800
         self.vdd_high = 5000
-
         self.current_vdd = None
 
         self.adc_mult = 1.8 / 163840
@@ -110,76 +112,72 @@ class PPK2_API():
 
         self.mode = None
 
+        # Spike-filtering / rolling-average state.
         self.rolling_avg = None
         self.rolling_avg4 = None
         self.prev_range = None
         self.consecutive_range_samples = 0
-
         self.spike_filter_alpha = 0.18
         self.spike_filter_alpha5 = 0.06
         self.spike_filter_samples = 3
         self.after_spike = 0
 
-        # adc measurement buffer remainder and len of remainder
+        # Leftover bytes from the previous read (one analog sample is 4 bytes).
         self.remainder = {"sequence": b'', "len": 0}
 
-        self.stop = False
-        
-    def __del__(self):
-        """Destructor"""
+    def __del__(self) -> None:
+        """Reset the device and close the serial port."""
         try:
-            # reset device
             self._write_serial((PPK2_Command.RESET,))
-
             if self.ser:
                 self.ser.close()
         except Exception as e:
-            logging.error(f"An error occured while closing ppk2_api: {e}")
+            logging.error(f"An error occurred while closing ppk2_api: {e}")
 
-    def _pack_struct(self, cmd_tuple):
-        """Returns packed struct"""
+    def _pack_struct(self, cmd_tuple: tuple[int, ...]) -> bytes:
+        """Return the command tuple packed as bytes."""
         return struct.pack("B" * len(cmd_tuple), *cmd_tuple)
 
-    def _write_serial(self, cmd_tuple):
-        """Writes cmd bytes to serial"""
+    def _write_serial(self, cmd_tuple: tuple[int, ...]) -> None:
+        """Write command bytes to the serial port."""
         try:
             cmd_packed = self._pack_struct(cmd_tuple)
             self.ser.write(cmd_packed)
         except Exception as e:
-            logging.error(f"An error occured when writing to serial port: {e}")
+            logging.error(f"An error occurred when writing to serial port: {e}")
 
-    def _twos_comp(self, val):
-        """Compute the 2's complement of int32 value"""
+    def _twos_comp(self, val: int) -> int:
+        """Compute the two's complement of a 32-bit value."""
         if (val & (1 << (32 - 1))) != 0:
             val = val - (1 << 32)  # compute negative value
         return val
 
-    def _convert_source_voltage(self, mV):
-        """Convert input voltage to device command"""
-        # minimal possible mV is 800
+    def _convert_source_voltage(self, mV: int) -> tuple[int, int]:
+        """Convert a source voltage (mV) to the two REGULATOR_SET command bytes.
+
+        800 mV is the lowest setting -> (3, 32); the values then increase linearly.
+        """
+        # Clamp to the supported range [vdd_low, vdd_high].
         if mV < self.vdd_low:
             mV = self.vdd_low
-
-        # maximal possible mV is 5000
         if mV > self.vdd_high:
             mV = self.vdd_high
 
         offset = 32
-        # get difference to baseline (the baseline is 800mV but the initial offset is 32)
+        # Difference to the 800 mV baseline (plus the device's initial offset).
         diff_to_baseline = mV - self.vdd_low + offset
-        base_b_1 = 3
-        base_b_2 = 0  # is actually 32 - compensated with above offset
+        base_byte1 = 3
+        base_byte2 = 0  # is actually 32 - compensated with the offset above
 
-        # get the number of times we have to increase the first byte of the command
+        # Number of times the first command byte must be increased.
         ratio = int(diff_to_baseline / 256)
-        remainder = diff_to_baseline % 256  # get the remainder for byte 2
+        remainder = diff_to_baseline % 256  # remainder goes into the second byte
 
-        set_b_1 = base_b_1 + ratio
-        set_b_2 = base_b_2 + remainder
+        byte1 = base_byte1 + ratio
+        byte2 = base_byte2 + remainder
+        return byte1, byte2
 
-        return set_b_1, set_b_2
-
-    def _read_metadata(self, timeout=2.0):
+    def _read_metadata(self, timeout: float = 2.0) -> str | None:
         """Read device metadata.
 
         The metadata is terminated by an "END" marker but, on slower USB CDC
@@ -202,8 +200,8 @@ class PPK2_API():
 
         return buffer if "END" in buffer else None
 
-    def _parse_metadata(self, metadata):
-        """Parse metadata and store it to modifiers"""
+    def _parse_metadata(self, metadata: str) -> bool | None:
+        """Parse the metadata string and store the values into ``self.modifiers``."""
         # TODO handle more robustly
         try:
             data_split = [row.split(": ") for row in metadata.split("\n")]
@@ -213,32 +211,30 @@ class PPK2_API():
                     if key == data_pair[0]:
                         self.modifiers[key] = data_pair[1]
                     for ind in range(0, 5):
-                        if key+str(ind) == data_pair[0]:
+                        if key + str(ind) == data_pair[0]:
                             if "R" in data_pair[0]:
                                 # problem on some PPK2s with wrong calibration values - this doesn't fix it
                                 if float(data_pair[1]) != 0:
-                                    self.modifiers[key][str(ind)] = float(
-                                        data_pair[1])
+                                    self.modifiers[key][str(ind)] = float(data_pair[1])
                             else:
-                                self.modifiers[key][str(ind)] = float(
-                                    data_pair[1])
+                                self.modifiers[key][str(ind)] = float(data_pair[1])
             return True
-        except Exception as e:
-            # if exception triggers serial port is probably not correct
+        except Exception:
+            # if an exception triggers, the serial port is probably not correct
             return None
 
-    def _generate_mask(self, bits, pos):
-        pos = pos
-        mask = ((2**bits-1) << pos)
+    def _generate_mask(self, bits: int, pos: int) -> dict:
+        """Build a {mask, pos} entry extracting ``bits`` bits starting at ``pos``."""
+        mask = ((2 ** bits - 1) << pos)
         mask = self._twos_comp(mask)
         return {"mask": mask, "pos": pos}
 
-    def _get_masked_value(self, value, meas, is_bits=False):
-        masked_value = (value & meas["mask"]) >> meas["pos"]
-        return masked_value
+    def _get_masked_value(self, value: int, meas: dict, is_bits: bool = False) -> int:
+        """Extract the masked, right-shifted field described by ``meas``."""
+        return (value & meas["mask"]) >> meas["pos"]
 
-    def _handle_raw_data(self, adc_value):
-        """Convert raw value to analog value"""
+    def _handle_raw_data(self, adc_value: int) -> tuple[float | None, int | None]:
+        """Convert a raw 32-bit reading into (analog current, digital bits)."""
         try:
             current_measurement_range = min(self._get_masked_value(
                 adc_value, self.MEAS_RANGE), 4)  # 5 is the number of parameters
@@ -252,7 +248,8 @@ class PPK2_API():
             return None, None
 
     @staticmethod
-    def list_devices():
+    def list_devices() -> list[tuple[str, str]]:
+        """Return the (port, serial) of each connected PPK2."""
         import serial.tools.list_ports
 
         ports = serial.tools.list_ports.comports()
@@ -270,36 +267,18 @@ class PPK2_API():
             ]
         return devices
 
-    def get_data(self):
-        """Return readings of one sampling period
-        IMPORTANT: read 512 bytes per reading"""
-        # while(self.ser.in_waiting!=4095):  ## should be 4095
-        #     if self.stop == True:
-        #         break
-            # if time.localtime().tm_min == 0:
-            #     print(f"self.ser.in_waiting: {self.ser.in_waiting}\n")
-            #     sys.stdout.flush() 
-    
-        # print("self.ser.in_waiting = ", self.ser.in_waiting)
-        # self.ser.in_waiting=4095
-        sampling_data = self.ser.read(1024)
-        
-        # following line consumes too much time
-        # uncomment ONLY for debug purposes
-        # if len(sampling_data) < 1024:
-        #    logging.debug(f"len(sampling_data) = {len(sampling_data)}")
-        
-        return sampling_data
+    def get_data(self) -> bytes:
+        """Read and return one chunk of raw sampling data (1024 bytes per read)."""
+        return self.ser.read(1024)
 
-    def get_modifiers(self):
-        """Gets and sets modifiers from device memory"""
+    def get_modifiers(self) -> bool | None:
+        """Read the calibration metadata from the device and store the modifiers."""
         self._write_serial((PPK2_Command.GET_META_DATA, ))
         metadata = self._read_metadata()
-        ret = self._parse_metadata(metadata)
-        return ret
+        return self._parse_metadata(metadata)
 
-    def start_measuring(self):
-        """Start continuous measurement"""
+    def start_measuring(self) -> None:
+        """Start continuous measurement."""
         if not self.current_vdd:
             if self.mode == PPK2_Modes.SOURCE_MODE:
                 raise Exception("Output voltage not set!")
@@ -308,22 +287,23 @@ class PPK2_API():
 
         self._write_serial((PPK2_Command.AVERAGE_START, ))
 
-    def stop_measuring(self):
-        """Stop continuous measurement"""
+    def stop_measuring(self) -> None:
+        """Stop continuous measurement."""
         self._write_serial((PPK2_Command.AVERAGE_STOP, ))
 
-    def set_source_voltage(self, mV):
-        """Inits device - based on observation only REGULATOR_SET is the command. 
-        The other two values correspond to the voltage level.
+    def set_source_voltage(self, mV: int) -> None:
+        """Set the source voltage (mV) via the REGULATOR_SET command.
 
-        800mV is the lowest setting - [3,32] - the values then increase linearly
+        Based on observation only REGULATOR_SET is the command; the other two
+        values correspond to the voltage level. 800 mV is the lowest setting,
+        encoded as (3, 32); the values then increase linearly.
         """
-        b_1, b_2 = self._convert_source_voltage(mV)
-        self._write_serial((PPK2_Command.REGULATOR_SET, b_1, b_2))
+        byte1, byte2 = self._convert_source_voltage(mV)
+        self._write_serial((PPK2_Command.REGULATOR_SET, byte1, byte2))
         self.current_vdd = mV
 
-    def toggle_DUT_power(self, state):
-        """Toggle DUT power based on parameter"""
+    def toggle_DUT_power(self, state: str) -> None:
+        """Toggle DUT power based on ``state`` ("ON" / "OFF")."""
         if state == "ON":
             self._write_serial(
                 (PPK2_Command.DEVICE_RUNNING_SET, PPK2_Command.TRIGGER_SET))  # 12,1
@@ -332,20 +312,25 @@ class PPK2_API():
             self._write_serial(
                 (PPK2_Command.DEVICE_RUNNING_SET, PPK2_Command.NO_OP))  # 12,0
 
-    def use_ampere_meter(self):
-        """Configure device to use ampere meter"""
+    def use_ampere_meter(self) -> None:
+        """Configure the device to use the ampere meter."""
         self.mode = PPK2_Modes.AMPERE_MODE
         self._write_serial((PPK2_Command.SET_POWER_MODE,
                             PPK2_Command.TRIGGER_SET))  # 17,1
 
-    def use_source_meter(self):
-        """Configure device to use source meter"""
+    def use_source_meter(self) -> None:
+        """Configure the device to use the source meter."""
         self.mode = PPK2_Modes.SOURCE_MODE
         self._write_serial((PPK2_Command.SET_POWER_MODE,
                             PPK2_Command.AVG_NUM_SET))  # 17,2
 
-    def get_adc_result(self, current_range, adc_value):
-        """Get result of adc conversion"""
+    def get_adc_result(self, current_range: int, adc_value: int) -> float:
+        """Get the result of the ADC conversion (calibrated current, in A).
+
+        Applies the per-range calibration (offset O, resistance R, gains
+        GS/GI/UG and the S/I terms) and the spike-filtering rolling average. The
+        arithmetic below is kept exactly as in the upstream driver.
+        """
         current_range = str(current_range)
         result_without_gain = (adc_value - self.modifiers["O"][current_range]) * (
             self.adc_mult / self.modifiers["R"][current_range])
@@ -360,7 +345,7 @@ class PPK2_API():
             self.rolling_avg = adc
         else:
             self.rolling_avg = self.spike_filter_alpha * adc + (1 - self.spike_filter_alpha) * self.rolling_avg
-        
+
         if self.rolling_avg4 is None:
             self.rolling_avg4 = adc
         else:
@@ -383,53 +368,45 @@ class PPK2_API():
                 adc = self.rolling_avg4
             else:
                 adc = self.rolling_avg
-            
+
             self.after_spike -= 1
 
         self.prev_range = current_range
         return adc
 
-    def _digital_to_analog(self, adc_value):
-        """Convert discrete value to analog value"""
-        return int.from_bytes(adc_value, byteorder="little", signed=False)  # convert reading to analog value
+    def _digital_to_analog(self, sample_bytes: bytes) -> int:
+        """Convert the little-endian sample bytes into an unsigned integer."""
+        return int.from_bytes(sample_bytes, byteorder="little", signed=False)
 
-    def digital_channels(self, bits):
+    def digital_channels(self, bits: list[int]) -> list[list[int]]:
+        """Split the raw digital words into the two digital channels used here.
+
+        Returns a 2-row matrix (channel 0 and channel 1); each row holds the
+        HIGH/LOW value of that channel for every sample. The PPK2 exposes 8
+        digital channels but only the first two are used by this project.
         """
-        Convert raw digital data to digital channels.
-
-        Returns a 2d matrix with 8 rows (one for each channel). Each row contains HIGH and LOW values for the selected channel.
-        """
-
-        # Prepare 2d matrix with 8 rows (one for each channel)
-        digital_channels = [[], []]
+        channels = [[], []]
         for sample in bits:
-            digital_channels[0].append((sample & 1) >> 0)
-            digital_channels[1].append((sample & 2) >> 1)
-            # digital_channels[2].append((sample & 4) >> 2)
-            # digital_channels[3].append((sample & 8) >> 3)
-            # digital_channels[4].append((sample & 16) >> 4)
-            # digital_channels[5].append((sample & 32) >> 5)
-            # digital_channels[6].append((sample & 64) >> 6)
-            # digital_channels[7].append((sample & 128) >> 7)
-        return digital_channels
+            channels[0].append((sample & 1) >> 0)
+            channels[1].append((sample & 2) >> 1)
+        return channels
 
-    def get_samples(self, buf):
-        """
-        Returns list of samples read in one sampling period.
-        The number of sampled values depends on the delay between serial reads.
-        Manipulation of samples is left to the user.
-        See example for more info.
-        """
+    def get_samples(self, buffer: bytes) -> tuple[list[float], list[int]]:
+        """Decode a serial read into (current samples, raw digital words).
 
+        The number of decoded values depends on the delay between serial reads;
+        bytes that do not complete a 4-byte sample are carried over to the next
+        call via ``self.remainder``.
+        """
         sample_size = 4  # one analog value is 4 bytes in size
         offset = self.remainder["len"]
         samples = []
         raw_digital_output = []
 
         first_reading = (
-            self.remainder["sequence"] + buf[0:sample_size-offset])[:4]
-        adc_val = self._digital_to_analog(first_reading)
-        measurement, bits = self._handle_raw_data(adc_val)
+            self.remainder["sequence"] + buffer[0:sample_size - offset])[:4]
+        raw_adc = self._digital_to_analog(first_reading)
+        measurement, bits = self._handle_raw_data(raw_adc)
         if measurement is not None:
             samples.append(measurement)
         if bits is not None:
@@ -437,19 +414,17 @@ class PPK2_API():
 
         offset = sample_size - offset
 
-        while offset <= len(buf) - sample_size:
-            next_val = buf[offset:offset + sample_size]
+        while offset <= len(buffer) - sample_size:
+            next_val = buffer[offset:offset + sample_size]
             offset += sample_size
-            adc_val = self._digital_to_analog(next_val)
-            measurement, bits = self._handle_raw_data(adc_val)
+            raw_adc = self._digital_to_analog(next_val)
+            measurement, bits = self._handle_raw_data(raw_adc)
             if measurement is not None:
                 samples.append(measurement)
             if bits is not None:
                 raw_digital_output.append(bits)
 
-        self.remainder["sequence"] = buf[offset:len(buf)]
-        self.remainder["len"] = len(buf)-offset
+        self.remainder["sequence"] = buffer[offset:len(buffer)]
+        self.remainder["len"] = len(buffer) - offset
 
-        # return list of samples and raw digital outputs
-        # handle those lists in PPK2 API wrapper
-        return samples, raw_digital_output  
+        return samples, raw_digital_output
