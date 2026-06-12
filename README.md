@@ -28,8 +28,8 @@ the upstream version:
 - `digital_channels()` reduced from 8 channels to the 2 channels used here.
 - `_read_metadata()` accumulates bytes until the `END` marker (robust metadata
   read on slower USB CDC links) and decodes tolerantly.
-- Type annotations removed from the copied functions; serial read/buffer sizes
-  adjusted; assorted robustness fixes (see the Git history).
+- Type annotations modernized (PEP 585 built-in generics, `X | None`); serial
+  read/buffer sizes adjusted; assorted robustness fixes (see the Git history).
 
 The ADC-to-current conversion (`get_adc_result`), source-voltage conversion
 (`_convert_source_voltage`) and most low-level helpers are functionally unchanged
