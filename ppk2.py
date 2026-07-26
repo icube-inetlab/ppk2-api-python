@@ -44,6 +44,12 @@ class EfficientSerial(serial.Serial):
                 self.buffer.extend(data)
 
 
+# Calibration terms of the ADC formula, in the order get_adc_result consumes them.
+MODIFIER_KEYS = ("O", "R", "GS", "GI", "S", "I", "UG")
+# Number of measurement ranges the device reports calibration for.
+RANGE_COUNT = 5
+
+
 class PPK2_Command:
     """Serial command opcodes."""
     NO_OP = 0x00
@@ -233,15 +239,50 @@ class PPK2_API:
         """Extract the masked, right-shifted field described by ``meas``."""
         return (value & meas["mask"]) >> meas["pos"]
 
-    def _handle_raw_data(self, adc_value: int) -> tuple[float | None, int | None]:
-        """Convert a raw 32-bit reading into (analog current, digital bits)."""
+    def _decode_context(self) -> tuple:
+        """Bind everything the per-sample decode needs, once per buffer.
+
+        ``_handle_raw_data`` and ``get_adc_result`` run once per raw sample, i.e.
+        100 000 times per second of acquisition, and most of their time went into
+        re-reading the same immutable values out of ``self.MEAS_*`` and
+        ``self.modifiers`` (two dict lookups per calibration term, seven terms
+        per sample). Reading them once per buffer instead removes that work
+        without touching the arithmetic.
+
+        Bound per call rather than cached on the instance on purpose:
+        ``self.modifiers`` is rewritten by ``get_modifiers`` and ``self.MEAS_*``
+        by ``__init__``, and a cache would have to be invalidated by both. Here
+        they remain the single source of truth, re-read for every buffer.
+        """
+        return (
+            self.MEAS_ADC["mask"], self.MEAS_ADC["pos"],
+            self.MEAS_RANGE["mask"], self.MEAS_RANGE["pos"],
+            self.MEAS_LOGIC["mask"], self.MEAS_LOGIC["pos"],
+            self._range_modifiers(),
+        )
+
+    def _range_modifiers(self) -> list[tuple]:
+        """Calibration terms per measurement range, in the order the ADC formula uses."""
+        return [
+            tuple(self.modifiers[key][str(index)] for key in MODIFIER_KEYS)
+            for index in range(RANGE_COUNT)
+        ]
+
+    def _handle_raw_data(self, adc_value: int, context: tuple) -> tuple[float | None, int | None]:
+        """Convert a raw 32-bit reading into (analog current, digital bits).
+
+        ``context`` comes from :meth:`_decode_context`. The field extraction is
+        the same masking ``_get_masked_value`` performs, spelled out here so the
+        hot loop does not pay for a method call and two dict lookups per field.
+        """
+        adc_mask, adc_pos, range_mask, range_pos, logic_mask, logic_pos, range_modifiers = context
         try:
-            current_measurement_range = min(self._get_masked_value(
-                adc_value, self.MEAS_RANGE), 4)  # 5 is the number of parameters
-            adc_result = self._get_masked_value(adc_value, self.MEAS_ADC) * 4
-            bits = self._get_masked_value(adc_value, self.MEAS_LOGIC)
-            analog_value = self.get_adc_result(
-                current_measurement_range, adc_result) * 10**6
+            current_measurement_range = min(
+                (adc_value & range_mask) >> range_pos, 4)  # 5 is the number of parameters
+            adc_result = ((adc_value & adc_mask) >> adc_pos) * 4
+            bits = (adc_value & logic_mask) >> logic_pos
+            analog_value = self._adc_result(
+                current_measurement_range, adc_result, range_modifiers) * 10**6
             return analog_value, bits
         except Exception as e:
             logging.debug(f"Measurement outside of range: {e}")
@@ -328,14 +369,27 @@ class PPK2_API:
         """Get the result of the ADC conversion (calibrated current, in A).
 
         Applies the per-range calibration (offset O, resistance R, gains
-        GS/GI/UG and the S/I terms) and the spike-filtering rolling average. The
-        arithmetic below is kept exactly as in the upstream driver.
+        GS/GI/UG and the S/I terms) and the spike-filtering rolling average.
+
+        Thin wrapper over :meth:`_adc_result`, which holds the arithmetic; the
+        sampling path calls that directly with the calibration terms it already
+        bound for the whole buffer. Behaviour here is unchanged.
         """
-        current_range = str(current_range)
-        result_without_gain = (adc_value - self.modifiers["O"][current_range]) * (
-            self.adc_mult / self.modifiers["R"][current_range])
-        adc = self.modifiers["UG"][current_range] * (result_without_gain * (self.modifiers["GS"][current_range] * result_without_gain + self.modifiers["GI"][current_range]) + (
-            self.modifiers["S"][current_range] * (self.current_vdd / 1000) + self.modifiers["I"][current_range]))
+        return self._adc_result(current_range, adc_value, self._range_modifiers())
+
+    def _adc_result(self, current_range: int, adc_value: int, range_modifiers: list[tuple]) -> float:
+        """ADC-to-current conversion for one sample (calibrated current, in A).
+
+        ``range_modifiers`` is :meth:`_range_modifiers`' output, i.e. exactly the
+        values that used to be looked up here term by term. The arithmetic below
+        is kept exactly as in the upstream driver: same operations, same order,
+        same rounding (see ADR 0003 and the golden-master test).
+        """
+        O, R, GS, GI, S, I, UG = range_modifiers[current_range]
+        result_without_gain = (adc_value - O) * (
+            self.adc_mult / R)
+        adc = UG * (result_without_gain * (GS * result_without_gain + GI) + (
+            S * (self.current_vdd / 1000) + I))
 
         prev_rolling_avg = self.rolling_avg
         prev_rolling_avg4 = self.rolling_avg4
@@ -361,7 +415,10 @@ class PPK2_API:
             else:
                 self.consecutive_range_samples += 1
 
-            if current_range == "4":
+            # Range 4 (the highest) uses the slower rolling average. Compared as
+            # an int: current_range is no longer stringified for the modifier
+            # lookup, so this must match the int the caller passes.
+            if current_range == 4:
                 if self.consecutive_range_samples < 2:
                     self.rolling_avg = prev_rolling_avg
                     self.rolling_avg4 = prev_rolling_avg4
@@ -402,27 +459,34 @@ class PPK2_API:
         offset = self.remainder["len"]
         samples = []
         raw_digital_output = []
+        # Bound once for the whole buffer instead of per sample; see
+        # _decode_context. Local aliases keep the loop free of attribute lookups.
+        context = self._decode_context()
+        handle_raw_data = self._handle_raw_data
+        append_sample = samples.append
+        append_digital = raw_digital_output.append
 
         first_reading = (
             self.remainder["sequence"] + buffer[0:sample_size - offset])[:4]
-        raw_adc = self._digital_to_analog(first_reading)
-        measurement, bits = self._handle_raw_data(raw_adc)
+        raw_adc = int.from_bytes(first_reading, byteorder="little", signed=False)
+        measurement, bits = handle_raw_data(raw_adc, context)
         if measurement is not None:
-            samples.append(measurement)
+            append_sample(measurement)
         if bits is not None:
-            raw_digital_output.append(bits)
+            append_digital(bits)
 
         offset = sample_size - offset
+        last_offset = len(buffer) - sample_size
 
-        while offset <= len(buffer) - sample_size:
-            next_val = buffer[offset:offset + sample_size]
+        while offset <= last_offset:
+            raw_adc = int.from_bytes(
+                buffer[offset:offset + sample_size], byteorder="little", signed=False)
             offset += sample_size
-            raw_adc = self._digital_to_analog(next_val)
-            measurement, bits = self._handle_raw_data(raw_adc)
+            measurement, bits = handle_raw_data(raw_adc, context)
             if measurement is not None:
-                samples.append(measurement)
+                append_sample(measurement)
             if bits is not None:
-                raw_digital_output.append(bits)
+                append_digital(bits)
 
         self.remainder["sequence"] = buffer[offset:len(buffer)]
         self.remainder["len"] = len(buffer) - offset
