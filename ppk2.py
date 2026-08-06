@@ -138,13 +138,34 @@ class PPK2_API:
         # Leftover bytes from the previous read (one analog sample is 4 bytes).
         self.remainder = {"sequence": b'', "len": 0}
 
-    def __del__(self) -> None:
-        """Reset the device and close the serial port."""
+    def close(self) -> None:
+        """Reset the device and release the serial port.
+
+        Idempotent: calling it twice, or after the instance has been used as a
+        context manager, is a no-op. Prefer this (or the ``with`` form) to
+        relying on ``__del__``: finalization is not guaranteed to run, and the
+        port is opened exclusively, so a leaked handle blocks the next run.
+        """
+        if self.ser is None:
+            return
         try:
             self._write_serial((PPK2_Command.RESET,))
-            if self.ser:
-                self.ser.close()
+        finally:
+            self.ser.close()
+            self.ser = None
+
+    def __enter__(self) -> "PPK2_API":
+        return self
+
+    def __exit__(self, exc_type, exc, traceback) -> None:
+        self.close()
+
+    def __del__(self) -> None:
+        """Close the port if the caller never did."""
+        try:
+            self.close()
         except Exception as e:
+            # Finalization must not raise, whatever state the object is in.
             logging.error(f"An error occurred while closing ppk2_api: {e}")
 
     def _pack_struct(self, cmd_tuple: tuple[int, ...]) -> bytes:

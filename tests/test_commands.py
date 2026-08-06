@@ -197,7 +197,8 @@ class TestStartMeasuring:
         device.use_source_meter()
         serial.writes.clear()
 
-        with pytest.raises(Exception, match=r"^Output voltage not set!$"):
+        with pytest.raises(Exception,
+                           match=r"^Output voltage not set!$"):
             device.start_measuring()
 
         assert serial.writes == []
@@ -207,7 +208,8 @@ class TestStartMeasuring:
         device.use_ampere_meter()
         serial.writes.clear()
 
-        with pytest.raises(Exception, match=r"^Input voltage not set!$"):
+        with pytest.raises(Exception,
+                           match=r"^Input voltage not set!$"):
             device.start_measuring()
 
         assert serial.writes == []
@@ -227,6 +229,41 @@ class TestErrorHandling:
 
 
 class TestClose:
+    def test_close_resets_the_device_and_releases_the_port(self, api):
+        device, serial = api
+
+        device.close()
+
+        assert serial.writes == [b"\x20"]             # RESET
+        assert serial.closed is True
+
+    def test_closing_twice_does_not_reset_twice(self, api):
+        device, serial = api
+
+        device.close()
+        device.close()
+
+        assert serial.writes == [b"\x20"]
+
+    def test_the_context_manager_closes_on_exit(self, api):
+        device, serial = api
+
+        with device as entered:
+            assert entered is device
+            assert serial.closed is False
+
+        assert serial.writes == [b"\x20"]
+        assert serial.closed is True
+
+    def test_the_port_is_released_even_if_the_reset_cannot_be_sent(self, monkeypatch):
+        serial = ExplodingSerial()
+        monkeypatch.setattr("ppk2.ppk2.EfficientSerial", lambda port, **kwargs: serial)
+        device = PPK2_API("/dev/ttyFAKE")
+
+        device.close()
+
+        assert serial.closed is True
+
     def test_del_resets_the_device_and_closes_the_port(self, api):
         device, serial = api
 
