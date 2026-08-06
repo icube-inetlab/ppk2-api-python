@@ -2,9 +2,10 @@
 PPK2 serial driver.
 
 Derived from ppk2-api-python by Institute IRNAS
-(https://github.com/IRNAS/ppk2-api-python), licensed under GPL-2.0. See
-THIRD_PARTY_NOTICES.md and ACKNOWLEDGEMENTS.md for the provenance, the
-modifications made in this project, and the applicable license obligations.
+(https://github.com/IRNAS/ppk2-api-python), licensed under GPL-2.0. See LICENSE
+and README.md for the provenance and the modifications made here; the consuming
+project restates the same obligations in its THIRD_PARTY_NOTICES.md and
+ACKNOWLEDGEMENTS.md.
 
 Upstream note from the original file:
     This python API is written for use with the Nordic Semiconductor's Power
