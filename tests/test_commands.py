@@ -10,7 +10,7 @@ import struct
 import pytest
 
 from helpers import ExplodingSerial, FakeSerial, connected_device
-from ppk2 import PPK2_API, PPK2_Modes
+from ppk2 import PPK2_API, PPK2_Modes, PPK2ConfigurationError
 
 
 @pytest.fixture
@@ -197,7 +197,7 @@ class TestStartMeasuring:
         device.use_source_meter()
         serial.writes.clear()
 
-        with pytest.raises(Exception,
+        with pytest.raises(PPK2ConfigurationError,
                            match=r"^Output voltage not set!$"):
             device.start_measuring()
 
@@ -208,7 +208,7 @@ class TestStartMeasuring:
         device.use_ampere_meter()
         serial.writes.clear()
 
-        with pytest.raises(Exception,
+        with pytest.raises(PPK2ConfigurationError,
                            match=r"^Input voltage not set!$"):
             device.start_measuring()
 

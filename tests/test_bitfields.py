@@ -6,7 +6,7 @@ measurement. Expectations are exact values, never a second copy of the formula.
 
 import pytest
 
-from helpers import decode_device, raw_word
+from helpers import PER_RANGE_MODIFIERS, decode_device, raw_stream, raw_word
 from ppk2 import MODIFIER_KEYS, RANGE_COUNT
 
 
@@ -56,44 +56,49 @@ class TestGenerateMask:
         assert device.MEAS_LOGIC == {"mask": -16777216, "pos": 24}
 
 
-class TestGetMaskedValue:
-    def test_extracts_each_field_of_a_raw_reading(self, device):
-        word = raw_word(adc_field=12345, measurement_range=5, digital_bits=0b10010011)
+class TestFieldExtraction:
+    """The masks as the decode path applies them (``_handle_raw_data`` inlines
+    them, so they are checked where they are actually used)."""
 
-        assert device._get_masked_value(word, device.MEAS_ADC) == 12345
-        assert device._get_masked_value(word, device.MEAS_RANGE) == 5
-        assert device._get_masked_value(word, device.MEAS_LOGIC) == 0b10010011
+    def test_extracts_each_field_of_a_raw_reading(self, device):
+        # R is the range index + 1 under this calibration, so the decoded
+        # current also proves which range the extracted field selected.
+        device = decode_device(modifiers=PER_RANGE_MODIFIERS)
+        word = raw_word(adc_field=12345, measurement_range=2, digital_bits=0b10010011)
+
+        # ADC field 12345 -> 12345 * 4 = 49380, / R2 (= 3), in uA.
+        assert device._handle_raw_data(word, device._decode_context()) == (
+            16_460_000_000.0, 0b10010011)
 
     def test_fields_do_not_bleed_into_each_other(self, device):
         # Every bit outside the ADC field is set: the ADC field must read 0.
         word = raw_word(adc_field=0, measurement_range=7, digital_bits=0xFF)
-        assert device._get_masked_value(word, device.MEAS_ADC) == 0
-        assert device._get_masked_value(word, device.MEAS_RANGE) == 7
-        assert device._get_masked_value(word, device.MEAS_LOGIC) == 255
+
+        assert device._handle_raw_data(word, device._decode_context()) == (0.0, 255)
 
     def test_bits_17_to_23_are_ignored(self, device):
         # The gap between the range field and the logic field belongs to no
         # channel; it must not shift into one.
         word = 0b1111111 << 17
-        assert device._get_masked_value(word, device.MEAS_ADC) == 0
-        assert device._get_masked_value(word, device.MEAS_RANGE) == 0
-        assert device._get_masked_value(word, device.MEAS_LOGIC) == 0
+
+        assert device._handle_raw_data(word, device._decode_context()) == (0.0, 0)
 
 
-class TestDigitalToAnalog:
-    @pytest.mark.parametrize(
-        "sample_bytes, expected",
-        [
-            (b"\x00\x00\x00\x00", 0),
-            (b"\x01\x00\x00\x00", 1),
-            # Little-endian, unsigned: big-endian would give 16909060 and a
-            # signed read would give -66052.
-            (b"\x04\x03\x02\x01", 16909060),
-            (b"\xfc\xfd\xfe\xff", 4294901244),
-        ],
-    )
-    def test_little_endian_unsigned(self, device, sample_bytes, expected):
-        assert device._digital_to_analog(sample_bytes) == expected
+class TestRawWordDecoding:
+    def test_sample_bytes_are_read_little_endian(self, device):
+        # 0x01020304 as sent by the device. A big-endian read would see
+        # 0x04030201, i.e. an ADC field of 0x0201 (513) instead of 0x0304 (772).
+        samples, _ = device.get_samples(b"\x04\x03\x02\x01")
+
+        assert samples == [772 * 4 * 1e6]
+
+    def test_the_top_bit_is_not_a_sign_bit(self, device):
+        # All eight digital channels high sets bit 31; a signed read would turn
+        # the whole word negative and the ADC field with it.
+        samples, digital = device.get_samples(
+            raw_stream([raw_word(adc_field=1, measurement_range=0, digital_bits=0xFF)]))
+
+        assert (samples, digital) == ([4 * 1e6], [255])
 
 
 class TestDigitalChannels:
