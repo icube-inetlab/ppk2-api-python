@@ -19,7 +19,7 @@ on port" errors.
 """
 
 import math
-import os
+import subprocess
 import time
 from statistics import median
 
@@ -54,8 +54,14 @@ def device():
     if port is None:
         pytest.skip("no PPK2 detected on USB")
     api = PPK2_API(port, timeout=1, write_timeout=1, exclusive=True)
-    # Mirror the line-discipline tweak the application applies.
-    os.system(f"stty -F {port} -icanon min 1")
+    # Mirror the line-discipline tweak the application applies. Report a failure
+    # here rather than letting it surface as the calibration skip below, which
+    # would blame the device for a tty that was never taken out of canonical mode.
+    stty = subprocess.run(["stty", "-F", port, "-icanon", "min", "1"],
+                          capture_output=True, text=True)
+    if stty.returncode != 0:
+        api.ser.close()
+        pytest.skip(f"could not configure {port}: {stty.stderr.strip()}")
 
     # The device may still be streaming binary samples from a previous session:
     # stop it, flush stale bytes, then read the ASCII calibration metadata.
