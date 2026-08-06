@@ -22,26 +22,33 @@ import serial
 
 
 class EfficientSerial(serial.Serial):
-    """``serial.Serial`` with a buffered ``readline`` that reads in larger chunks."""
+    """``serial.Serial`` with a buffered ``readline`` that reads in larger chunks.
 
-    buffer = bytearray()
+    Kept for callers that read the device's ASCII output line by line; the driver
+    itself frames the metadata in :meth:`PPK2_API._read_metadata` instead.
+    """
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        # Per instance: a class attribute would be shared by every open port,
+        # and readline mutates it in place.
+        self.buffer = bytearray()
 
     def readline(self) -> bytes:
-        i = self.buffer.find(b"\n")
-        if i >= 0:
-            r = self.buffer[:i + 1]
-            self.buffer = self.buffer[i + 1:]
-            return r
+        newline = self.buffer.find(b"\n")
+        if newline >= 0:
+            line = self.buffer[:newline + 1]
+            self.buffer = self.buffer[newline + 1:]
+            return line
         while True:
-            i = max(1, min(2048, self.in_waiting))
-            data = self.read(i)
-            i = data.find(b"\n")
-            if i >= 0:
-                r = self.buffer + data[:i + 1]
-                self.buffer[0:] = data[i + 1:]
-                return r
-            else:
-                self.buffer.extend(data)
+            # Never ask for 0 bytes (that would spin), never for more than 2048.
+            chunk = self.read(max(1, min(2048, self.in_waiting)))
+            newline = chunk.find(b"\n")
+            if newline >= 0:
+                line = self.buffer + chunk[:newline + 1]
+                self.buffer[0:] = chunk[newline + 1:]
+                return line
+            self.buffer.extend(chunk)
 
 
 # Calibration terms of the ADC formula, in the order get_adc_result consumes them.

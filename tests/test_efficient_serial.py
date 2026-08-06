@@ -1,9 +1,11 @@
 """``EfficientSerial.readline``: line framing over chunked reads.
 
-The driver reads the ASCII metadata through this buffered ``readline``; a byte
-lost or duplicated here corrupts the calibration. The scripted port below never
-opens anything: it replays a fixed sequence of ``in_waiting`` values and read
-results, and records the sizes ``readline`` asked for.
+The driver frames the calibration metadata itself (``_read_metadata``), so this
+buffered ``readline`` is there for callers that read the device's ASCII output
+line by line. A byte lost or duplicated here would corrupt whatever they parse.
+The scripted port below never opens anything: it replays a fixed sequence of
+``in_waiting`` values and read results, and records the sizes ``readline`` asked
+for.
 """
 
 from collections import deque
@@ -15,9 +17,8 @@ class ScriptedSerial(EfficientSerial):
     """An ``EfficientSerial`` whose reads are scripted instead of hardware-backed."""
 
     def __init__(self, chunks, waiting):
-        # Deliberately not calling super().__init__: it would open a port.
-        # The per-instance buffer also shadows the class-level one, which is
-        # shared between instances (see the note in the suite README).
+        # Deliberately not calling super().__init__: it would open a port. The
+        # buffer it installs is set up here instead.
         self.buffer = bytearray()
         self._chunks = deque(chunks)
         self._waiting = deque(waiting)
@@ -35,6 +36,23 @@ class ScriptedSerial(EfficientSerial):
         if self._waiting:
             self._waiting.popleft()
         return self._chunks.popleft() if self._chunks else b""
+
+
+class TestBufferOwnership:
+    def test_the_buffer_belongs_to_the_instance_not_to_the_class(self):
+        # readline mutates the buffer in place, so a class-level bytearray would
+        # be one buffer shared by every open port: two PPK2s on the same host
+        # would interleave their bytes.
+        assert "buffer" not in vars(EfficientSerial)
+
+    def test_two_ports_keep_their_partial_lines_apart(self):
+        first = ScriptedSerial(chunks=[b"one\n"], waiting=[4])
+        second = ScriptedSerial(chunks=[b"two\n"], waiting=[4])
+        first.buffer.extend(b"half-")
+        second.buffer.extend(b"other-")
+
+        assert first.readline() == b"half-one\n"
+        assert second.readline() == b"other-two\n"
 
 
 class TestReadline:
