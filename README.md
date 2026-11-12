@@ -12,15 +12,19 @@ energy-monitoring project it was developed for.
 ## License
 
 GPL-2.0. See [LICENSE](LICENSE) for the full text. The copyleft terms of GPL-2.0
-apply to this code and to derivative works of it.
+apply to this code and to derivative works of it. Upstream states "GPL V2"
+without the "or any later version" option, so this fork is under version 2
+only.
 
 > "IRNAS" is the name and mark of Institute IRNAS and is referenced here only to
 > attribute the original work, not to imply any endorsement.
 
 ## Provenance and modifications
 
-Derived from the upstream `src/ppk2_api/ppk2_api.py`. Notable changes relative to
-the upstream version:
+Derived from the upstream `src/ppk2_api/ppk2_api.py`. Modified by Yacine Zemali
+(ICube Laboratory) since March 2025; the date of each change is in the Git
+history (this repository's since 2026-06-11, the consuming project's before).
+Notable changes relative to the upstream version:
 
 - Removed the `PPK_Fetch` (threading) and `PPK2_MP` (multiprocessing) classes;
   the consuming project implements its own multiprocessing acquisition pipeline.
