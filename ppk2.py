@@ -7,9 +7,9 @@ and README.md for the provenance and the modifications made here; the consuming
 project restates the same obligations in its THIRD_PARTY_NOTICES.md and
 ACKNOWLEDGEMENTS.md.
 
-Modified by Yacine Zemali (ICube Laboratory) since March 2025. The date of
-each change is in the Git history: this repository's since 2026-06-11, the
-consuming project's before.
+Modified by Yacine Zemali (ICube Laboratory) since March 2025. README.md lists
+the changes by month, and this repository's Git history holds each change with
+its date.
 
 Upstream note from the original file:
     This python API is written for use with the Nordic Semiconductor's Power

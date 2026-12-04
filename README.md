@@ -21,23 +21,41 @@ only.
 
 ## Provenance and modifications
 
-Derived from the upstream `src/ppk2_api/ppk2_api.py`. Modified by Yacine Zemali
-(ICube Laboratory) since March 2025; the date of each change is in the Git
-history (this repository's since 2026-06-11, the consuming project's before).
-Notable changes relative to the upstream version:
+Derived from the upstream `src/ppk2_api/ppk2_api.py`, as on upstream `master`
+in early 2025 (commit `a686f1c`). Modified by Yacine Zemali (ICube Laboratory)
+since March 2025. This repository's Git history holds each change with its
+date: the upstream history, then the revisions of the file made for the
+consuming project before this repository existed, then this repository's
+commits. The changes by month:
 
-- Removed the `PPK_Fetch` (threading) and `PPK2_MP` (multiprocessing) classes;
-  the consuming project implements its own multiprocessing acquisition pipeline.
-- Added an `EfficientSerial` helper class.
-- `digital_channels()` reduced from 8 channels to the 2 channels used here.
-- `_read_metadata()` accumulates bytes until the `END` marker (robust metadata
-  read on slower USB CDC links) and decodes tolerantly; `_parse_metadata()`
-  rejects a malformed payload instead of relying on a blanket `except`.
-- Added `close()` and context-manager support, so the port is released
-  deterministically instead of at finalization time.
-- Errors are raised as `PPK2Error` subclasses rather than bare `Exception`.
-- Type annotations modernized (PEP 585 built-in generics, `X | None`); serial
-  read/buffer sizes adjusted; assorted robustness fixes (see the Git history).
+- 2025-03: removed the `PPK_Fetch` (threading) and `PPK2_MP` (multiprocessing)
+  classes, since the consuming project implements its own multiprocessing
+  acquisition pipeline; added an `EfficientSerial` helper class; adjusted the
+  serial read and buffer sizes; 115200 baud; `digital_channels()` reduced from
+  8 channels to the 2 channels used here.
+- 2025-07: removed a debug log of every read.
+- 2026-06: an out-of-range measurement logged at debug level instead of
+  printed; `_read_metadata()` decodes tolerantly (non-UTF-8 bytes ignored) and
+  accumulates the decoded reads until the `END` marker or a 2 s deadline
+  (robust metadata read on slower USB CDC links); the attribution notice; the
+  driver moved into this repository; dead code removed and type annotations
+  modernized (PEP 585 built-in generics, `X | None`); `get_samples()`'s
+  argument renamed from `buf` to `buffer`.
+- 2026-07: the decode constants bound once per buffer instead of per sample,
+  with the same arithmetic; the calibration lookup indexed by the integer
+  range; the sample stream computes the current without calling
+  `get_adc_result()` (a subclass's override no longer reaches it).
+- 2026-08: the driver's own test suite; each `EfficientSerial` gets its own
+  readline buffer; `close()` and context-manager support, so the port is
+  released deterministically instead of at finalization time; the broad
+  `except` clauses narrowed to the errors they handle; `start_measuring()`
+  raises `PPK2ConfigurationError` (a `PPK2Error`) instead of a bare
+  `Exception` when the voltage is not set; `_parse_metadata()` returns `None`
+  at a malformed value of a known key and skips unknown keys;
+  `set_source_voltage()`'s argument renamed from `mV` to `millivolts`; the
+  command arguments in `PPK2_Argument`; explicit package exports; the pyserial
+  dependency declared.
+- 2026-11 and 2026-12: the dated modification notice and this list.
 
 The ADC-to-current conversion (`get_adc_result`), source-voltage conversion
 (`_convert_source_voltage`) and most low-level helpers are functionally unchanged
