@@ -55,6 +55,9 @@ class EfficientSerial(serial.Serial):
         # and readline mutates it in place.
         self.buffer = bytearray()
 
+    # The buffering follows the serial.Serial subclass eccentricOrange posted in
+    # pyserial issue #216, itself built on skoehler's ReadLine class there:
+    # https://github.com/pyserial/pyserial/issues/216
     def readline(self) -> bytes:
         newline = self.buffer.find(b"\n")
         if newline >= 0:
