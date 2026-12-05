@@ -1,0 +1,17 @@
+# Lint rules of the consuming project (icube-inetlab/monitoring), which leaves
+# this repository out of its own lint: errors, pyflakes and import order,
+# stated in full since ruff's default set changes between releases.
+line-length = 100
+# The test helpers (tests/helpers.py) and ppk2.py are first-party.
+src = [".", "tests"]
+
+[lint]
+select = ["E4", "E7", "E9", "F", "I"]
+
+[lint.isort]
+# An all-caps class name: sorted with the classes, not the constants.
+classes = ["PPK2_API"]
+
+[lint.per-file-ignores]
+# The calibration terms keep the upstream driver's names (O, I).
+"ppk2.py" = ["E741"]

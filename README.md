@@ -55,7 +55,8 @@ commits. The changes by month:
   `set_source_voltage()`'s argument renamed from `mV` to `millivolts`; the
   command arguments in `PPK2_Argument`; explicit package exports; the pyserial
   dependency declared.
-- 2026-11 and 2026-12: the dated modification notice and this list.
+- 2026-11 and 2026-12: the dated modification notice and this list; a ruff
+  configuration.
 
 The ADC-to-current conversion (`get_adc_result`), source-voltage conversion
 (`_convert_source_voltage`) and most low-level helpers are functionally unchanged
