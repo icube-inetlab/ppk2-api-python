@@ -9,7 +9,7 @@ import struct
 
 import pytest
 
-from helpers import ExplodingSerial, FakeSerial, connected_device
+from helpers import ExplodingSerial, connected_device
 from ppk2 import PPK2_API, PPK2_Modes, PPK2ConfigurationError
 
 
